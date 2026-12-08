@@ -1,3 +1,11 @@
 .env
 .env.*
 *.log
+*.js.txt
+*.css.txt
+*.zh.txt
+css-classes.txt
+js-classes.txt
+_extract.js
+_scan.js
+_preview.js

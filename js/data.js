@@ -36,7 +36,7 @@ window.DATA = {
     { name: "大枣", price: 0.1, decoct: "掰开" }
   ],
   pharmacies: [
-    { id: "hz", name: "大家中药房 · 杭州", place: "浙江杭州", forms: ["中药饮片", "免煎颗粒", "合煎颗粒", "散剂"], decoct: true, status: "正常接单" },
+    { id: "hz", name: "仲圣中药房 · 杭州", place: "浙江杭州", forms: ["中药饮片", "免煎颗粒", "合煎颗粒", "散剂"], decoct: true, status: "正常接单" },
     { id: "sh", name: "同仁堂代煎中心", place: "上海", forms: ["中药饮片", "水丸", "大蜜丸", "切片膏"], decoct: true, status: "正常接单" },
     { id: "cd", name: "道地颗粒药房", place: "四川成都", forms: ["免煎颗粒", "合煎颗粒"], decoct: false, status: "正常接单" },
     { id: "gz", name: "岭南膏方馆", place: "广东广州", forms: ["切片膏", "流浸膏", "中药饮片"], decoct: false, status: "暂停接单" }
@@ -62,10 +62,10 @@ window.DATA = {
     { id: "a4", when: "2026-11-02 上午", who: "周慧", complaint: "膝痹", status: "未就诊", org: "抱朴国医馆 · 城西门诊", fee: "以医院公示费用为准", recent: false }
   ],
   solutions: [
-    { id: "s1", patient: "王秀兰", disease: "不寐", syndrome: "心脾两虚", form: "中药饮片", type: "个人工作室", status: "已购药", pay: "已支付", fee: 50, drug: 128.6, time: "2026-12-06 09:20", pharmacy: "大家中药房 · 杭州", source: "开方" },
+    { id: "s1", patient: "王秀兰", disease: "不寐", syndrome: "心脾两虚", form: "中药饮片", type: "个人工作室", status: "已购药", pay: "已支付", fee: 50, drug: 128.6, time: "2026-12-06 09:20", pharmacy: "仲圣中药房 · 杭州", source: "开方" },
     { id: "s2", patient: "陈建国", disease: "胃脘痛", syndrome: "脾胃虚弱", form: "免煎颗粒", type: "个人工作室", status: "未购药", pay: "待支付", fee: 0, drug: 96.0, time: "2026-12-05 16:02", pharmacy: "道地颗粒药房", source: "开方" },
     { id: "s3", patient: "赵敏", disease: "月经后期", syndrome: "气滞血瘀", form: "水丸", type: "团队工作室订单", status: "药房已拒单", pay: "已支付", fee: 30, drug: 156.0, time: "2026-12-01 11:18", pharmacy: "同仁堂代煎中心", source: "明医好方" },
-    { id: "s4", patient: "周慧", disease: "痹证", syndrome: "寒湿痹阻", form: "中药饮片", type: "个人工作室", status: "待发药", pay: "已支付", fee: 40, drug: 88.4, time: "2026-11-28 14:40", pharmacy: "大家中药房 · 杭州", source: "开方" }
+    { id: "s4", patient: "周慧", disease: "痹证", syndrome: "寒湿痹阻", form: "中药饮片", type: "个人工作室", status: "待发药", pay: "已支付", fee: 40, drug: 88.4, time: "2026-11-28 14:40", pharmacy: "仲圣中药房 · 杭州", source: "开方" }
   ],
   cases: [
     { id: "mc1", name: "心脾两虚不寐案", patient: "王秀兰", gender: "女", age: 46, folder: "失眠专科", tags: ["失眠", "心脾两虚"], date: "2026-12-06", symptom: "入睡困难，多梦易醒，食少乏力。", rx: "归脾汤加减：黄芪30g，酸枣仁20g，茯苓15g，甘草6g。", summary: "服药七剂后入睡时间缩短，仍易醒，拟守方加龙骨。" },
