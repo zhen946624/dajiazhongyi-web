@@ -2,14 +2,10 @@
   const D = window.DATA;
   const app = document.getElementById("app");
   const blankHerbs = () => [
-    { name: "黄芪", dose: 30, decoct: "" },
-    { name: "党参", dose: 15, decoct: "" },
-    { name: "白术", dose: 12, decoct: "" },
-    { name: "茯苓", dose: 15, decoct: "" },
-    { name: "酸枣仁", dose: 20, decoct: "打碎" },
-    { name: "远志", dose: 10, decoct: "" },
-    { name: "当归", dose: 10, decoct: "" },
-    { name: "甘草", dose: 6, decoct: "" }
+    { name: "炒僵蚕", dose: 30, decoct: "" },
+    { name: "生山药", dose: 30, decoct: "" },
+    { name: "艾叶", dose: 29, decoct: "", float: 27 },
+    { name: "黄连", dose: 30, decoct: "" }
   ];
   const S = {
     authed: sessionStorage.getItem("djzy-proto") === "1",
@@ -41,27 +37,45 @@
       }
     },
     solution: {
-      patientId: "p1",
-      disease: "不寐",
-      syndrome: "心脾两虚",
+      patientId: "",
+      name: "",
+      gender: "",
+      age: "",
+      disease: "",
+      diseases: [],
+      syndrome: "",
       form: "中药饮片",
-      pharmacy: "hz",
+      pharmacy: "tj",
       usage: "内服",
-      decoct: "代煎",
+      decoct: "皆可",
       perDay: 1,
       times: 2,
-      fee: 50,
-      note: "忌生冷油腻，饭后温服。",
+      posts: 7,
+      fee: "免费",
+      feeCustom: "",
+      note: "",
+      pharmacyMsg: "",
       herbs: blankHerbs(),
       herbQ: "",
       visible: "皆可见",
-      record: "入睡困难三月，多梦易醒，食少乏力。舌淡齿痕。",
-      spec: "200ml",
-      multiply: 1
+      visibleLabel: "购药前后药材和克数皆可见",
+      record: "",
+      spec: "150ml/包",
+      follow: "药用完当天",
+      priceTier: "默认价(86折)",
+      menu: "",
+      continueTab: "最近患者"
     },
     solQ: "",
-    solStatus: "全部",
-    solSource: "全部",
+    solDisease: "",
+    solForm: "",
+    solStatus: "",
+    solSource: "",
+    solRange: "",
+    solDrawer: null,
+    historyAll: false,
+    commonCat: "我的",
+    commonTab: "全部",
     clinicTab: "recent",
     caseQ: "",
     caseTag: "全部",
@@ -102,7 +116,18 @@
   ];
 
   function patient(id) {
-    return D.patients.find((p) => p.id === (id || S.solution.patientId));
+    return (
+      D.patients.find((p) => p.id === (id || S.solution.patientId)) || {
+        name: S.solution.name,
+        gender: S.solution.gender,
+        age: S.solution.age,
+        diabetes: false,
+        disease: S.solution.disease,
+        syndrome: S.solution.syndrome,
+        phone: "",
+        complaint: ""
+      }
+    );
   }
   function esc(s) {
     return String(s ?? "")
@@ -327,113 +352,248 @@
     }, 0);
   }
   function lackNames() {
-    const s = S.solution;
-    if (s.form === "免煎颗粒") return s.herbs.filter((h) => h.name === "半夏").map((h) => h.name);
-    if (s.pharmacy === "gz") return s.herbs.slice(0, 1).map((h) => h.name);
-    return [];
+    return S.solution.herbs.filter((h) => h.lack || (S.solution.form === "免煎颗粒" && h.name === "半夏")).map((h) => h.name);
   }
+  const FORM_MENU = [
+    { key: "免煎颗粒", label: "免煎颗粒" },
+    { key: "中药饮片", label: "中药饮片" },
+    { key: "protocol", label: "明医好方", go: "/solution/createProtocol" },
+    { key: "丸剂", label: "丸剂", children: ["水丸", "大蜜丸", "小蜜丸", "浓缩丸"] },
+    { key: "散剂", label: "散剂", children: ["散剂"] },
+    { key: "膏方", label: "膏方", badge: "膏方节", children: ["切片膏", "流浸膏"] },
+    { key: "特色剂型", label: "特色剂型", children: ["中成药", "外治及其他"] }
+  ];
+  const VISIBLE_OPTS = [
+    ["皆可见", "购药前后药材和克数皆可见"],
+    ["购药前克数不可见", "购药前克数不可见，购药后皆可见"],
+    ["购药前皆不可见", "购药前皆不可见，购药后皆可见"],
+    ["购药后克数不可见", "购药前皆不可见，购药后克数不可见"],
+    ["仅药材可见", "购药前后仅药材可见，克数不可见"]
+  ];
+  const FOLLOW_OPTS = ["关闭随访", "药用完当天", "药用完前1天", "药用完前3天", "药用完前7天"];
+  const FEE_OPTS = ["免费", "¥50", "¥100", "¥200", "自定义"];
+  const TIER_OPTS = [
+    ["亲友价", "诊后服务 ¥0"],
+    ["帮扶价", "诊后服务 ¥9"],
+    ["帮扶价", "诊后服务 ¥14"],
+    ["帮扶价", "诊后服务 ¥19"],
+    ["帮扶价", "诊后服务 ¥25"],
+    ["帮扶价", "诊后服务 ¥30"],
+    ["默认价(86折)", ""]
+  ];
+  const SPEC_OPTS = ["默认 14岁以下 100ml/包，14岁及以上 150ml/包", "100ml/包", "150ml/包", "200ml/包", "250ml/包"];
+  const DECOCT_OPTS = ["皆可", "推荐代煎", "推荐自煎", "仅能自煎", "仅能代煎"];
+  const PHRASES = ["忌生冷油腻，饭后温服。", "忌辛辣油腻。", "饭前温服。", "外用，忌内服。", "孕妇慎用。"];
+
+  function pharmacy() {
+    return D.pharmacies.find((x) => x.id === S.solution.pharmacy) || D.pharmacies[0];
+  }
+  function gramTotal() {
+    return S.solution.herbs.reduce((sum, h) => sum + Number(h.dose || 0), 0);
+  }
+  function feeAmount() {
+    if (S.solution.fee === "免费") return 0;
+    if (S.solution.fee === "自定义") return Number(S.solution.feeCustom || 0);
+    return Number(String(S.solution.fee).replace(/[^\d.]/g, "")) || 0;
+  }
+  function schemeTotal() {
+    return (pharmacy().unit || 0) * Number(S.solution.posts || 0) + feeAmount();
+  }
+  function money(n) {
+    return (Math.round(Number(n) * 100) / 100).toFixed(2);
+  }
+  function unitText(n) {
+    const text = String(n);
+    const dig = text.includes(".") ? text.split(".")[1].length : 0;
+    return Number(n).toFixed(dig > 1 ? 2 : 1);
+  }
+  function radios(act, value, options) {
+    return options
+      .map(
+        (op) =>
+          `<button type="button" class="kf-radio${value === op ? " on" : ""}" data-act="${act}" data-v="${esc(op)}"><i></i>${esc(op)}</button>`
+      )
+      .join("");
+  }
+  function selectBox(menu, label, options, current, act) {
+    const open = S.solution.menu === menu;
+    return `<div class="kf-select-wrap"><button type="button" class="kf-select${open ? " open" : ""}" data-act="toggle-menu" data-menu="${menu}"><span>${esc(
+      label
+    )}</span><i class="caret"></i></button>${
+      open
+        ? `<div class="kf-drop">${options
+            .map((op) => {
+              const value = Array.isArray(op) ? op[0] : op;
+              const extra = Array.isArray(op) ? op[1] : "";
+              const key = extra ? value + " " + extra : value;
+              const on = current === key || current === value;
+              return `<button type="button" class="kf-opt${on ? " on" : ""}" data-act="${act}" data-v="${esc(key)}" data-extra="${esc(
+                extra
+              )}"><span>${esc(value)}</span>${extra ? `<em>${esc(extra)}</em>` : ""}</button>`;
+            })
+            .join("")}</div>`
+        : ""
+    }</div>`;
+  }
+  function formMenu(active) {
+    const openSub = String(S.solution.menu || "");
+    return `<div class="kf-form-menu">${FORM_MENU.map((item) => {
+      if (item.go) return `<a class="kf-form-item" href="#${item.go}">${item.label}</a>`;
+      if (item.children) {
+        const open = openSub === "sub-" + item.key;
+        return `<button type="button" class="kf-form-item${open ? " on" : ""}" data-act="toggle-menu" data-menu="sub-${item.key}">${
+          item.label
+        }${item.badge ? `<em class="season">${item.badge}</em>` : ""}<i class="arrow">›</i></button>${
+          open
+            ? `<div class="kf-sub">${item.children
+                .map(
+                  (c) =>
+                    `<button type="button" class="${active === c ? "on" : ""}" data-act="set-form" data-v="${esc(c)}">${esc(c)}</button>`
+                )
+                .join("")}</div>`
+            : ""
+        }`;
+      }
+      return `<button type="button" class="kf-form-item${active === item.key ? " on" : ""}" data-act="set-form" data-v="${esc(
+        item.key
+      )}">${item.label}</button>`;
+    }).join("")}</div>`;
+  }
+
   function viewSolution() {
     const s = S.solution;
-    const p = patient(s.patientId);
-    const cost = herbCost();
-    const process = s.form === "中药饮片" && s.decoct === "代煎" ? 12 : /丸|膏|散/.test(s.form) ? 18 : 0;
-    const total = cost + process + Number(s.fee || 0);
-    const ph = D.pharmacies.find((x) => x.id === s.pharmacy) || D.pharmacies[0];
-    const lacks = lackNames();
-    const tools = [
-      ["open-pending", "待开方"],
-      ["open-common", "调用常用方"],
-      ["open-history", "调用历史方"],
-      ["open-recognize", "快捷识方"],
-      ["open-times", "按倍改量"],
-      ["open-compare", "对比处方"],
-      ["assist-rx", "AI辅助开方"],
-      ["save-common", "存为常用方"],
-      ["clear-herbs", "清空药材"]
-    ];
-    return `<div class="rx-page"><div class="toolbar">${tools
-      .map(([act, name]) => `<button class="btn btn-ghost" data-act="${act}">${name}</button>`)
-      .join("")}<a class="btn btn-ghost" href="#/solution/createProtocol">明医好方</a></div><div class="rx-body"><section class="rx-side"><div class="between"><strong>患者</strong><button class="btn btn-text" data-act="pick-patient">更换</button></div><button class="patient-line" data-act="open-pending"><b>${esc(
-      p.name
-    )}</b><span>${esc(p.gender)} · ${p.age}岁</span><em>待开方</em></button><p class="sub">${esc(p.phone)} · ${esc(
-      p.complaint
-    )}</p><label class="solution-field-label">辨病</label><input class="control" data-bind="solution.disease" value="${esc(
+    const ph = pharmacy();
+    const grams = gramTotal();
+    const total = schemeTotal();
+    const formOpen = s.menu === "form" || String(s.menu).startsWith("sub-");
+    const tabs = ["最近患者", "待接诊", "待通话", "待视频", "待开方"];
+    const queue = D.queue.filter((q) => s.continueTab === "最近患者" || q.tab === s.continueTab);
+    const diseases = s.diseases
+      .map(
+        (d, i) =>
+          `<span class="disease-tag">${esc(d)}<button type="button" data-act="drop-disease" data-i="${i}">×</button></span>`
+      )
+      .join("");
+    return `<div class="kf"><div class="kf-main"><section class="kf-card"><div class="kf-card-h"><b>患者信息</b><span><button class="btn btn-ghost kf-mini" data-act="open-history">调用历史方案</button><button class="btn btn-ghost kf-mini" data-act="clear-patient">清空</button></span></div><div class="kf-grid-4"><label class="kf-field"><span><i>*</i>姓名</span><input class="control" data-bind="solution.name" placeholder="请输入" value="${esc(
+      s.name
+    )}"/></label><label class="kf-field"><span><i>*</i>性别</span>${selectBox(
+      "gender",
+      s.gender || "请选择",
+      ["男", "女"],
+      s.gender,
+      "set-gender"
+    )}</label><label class="kf-field"><span><i>*</i>年龄</span><span class="kf-age"><input class="control" data-bind="solution.age" placeholder="请输入" value="${esc(
+      s.age
+    )}"/><em>岁</em></span></label><label class="kf-field"><span><i>*</i>辨病</span><span class="kf-add-disease">${diseases}<input class="control" data-bind="solution.disease" placeholder="请输入" value="${esc(
       s.disease
-    )}"/><label class="solution-field-label">辨证</label><input class="control" data-bind="solution.syndrome" value="${esc(
+    )}"/><button type="button" data-act="add-disease">+ 添加</button></span></label></div><div class="kf-grid-2"><label class="kf-field"><span>辨证</span><input class="control" data-bind="solution.syndrome" placeholder="选填，请输入辨证" value="${esc(
       s.syndrome
-    )}"/><label class="solution-field-label">问诊记录（患者不可见）</label><textarea class="control" data-bind="solution.record">${esc(
+    )}"/></label><label class="kf-field"><span>问诊记录</span><span class="kf-more"><input class="control" data-bind="solution.record" placeholder="选填，患者不可见" value="${esc(
       s.record
-    )}</textarea>${p.diabetes ? `<p class="warn-line">当前患者有糖尿病，建议使用代糖类辅料。</p>` : ""}</section><section class="rx-mid"><div class="between"><strong>共 ${
-      s.herbs.length
-    } 味药材</strong><button class="btn btn-text" data-act="open-detail-price">查看明细</button></div><div class="drug-grid">${s.herbs
-      .map((h, i) => {
-        const lack = lacks.includes(h.name);
-        return `<button class="drug-chip${lack ? " lack" : ""}" data-act="edit-herb" data-i="${i}"><b>${esc(
-          h.name
-        )}</b><span>${h.dose}g${h.decoct ? " · " + esc(h.decoct) : ""}</span>${lack ? `<i>缺药</i>` : ""}</button>`;
-      })
-      .join("")}</div><div class="add-drug"><input data-bind="solution.herbQ" placeholder="请输入药材或方剂" value="${esc(
-      s.herbQ
-    )}"/><button class="btn btn-primary" data-act="add-herb">添加药材</button></div>${suggestHerbs()}<div class="drug-summary"><span>药材费用 ￥${cost.toFixed(
-      2
-    )} /帖</span><button class="btn btn-text" data-act="open-detail-price">查看明细</button></div>${
-      lacks.length
-        ? `<div class="drug-lack-tip">药房缺少：${lacks.map(esc).join("、")}　<button class="btn btn-text" data-act="open-lack">一键替换药材</button><button class="btn btn-text" data-act="more-pharmacy">替换药房</button></div>`
-        : ""
-    }${s.form === "免煎颗粒" ? `<button class="linkish" data-act="granule-convert">新标准颗粒转化 · 分类药材详情</button>` : ""}</section><section class="rx-side rx-pharmacy"><div class="rx-scroll"><div class="solution-pharmacy-card"><label class="solution-field-label">剂型</label><select class="control" data-bind="solution.form" data-render="1">${D.forms
-      .map((f) => `<option${s.form === f ? " selected" : ""}>${f}</option>`)
+    )}"/><button type="button" class="btn btn-text" data-act="open-record">更多 ›</button></span></label></div></section><section class="kf-card"><div class="kf-card-h"><b>选择剂型和药房</b></div><div class="kf-grid-2 pharmacy-pick"><label class="kf-field"><span><i>*</i>剂型</span><div class="kf-select-wrap"><button type="button" class="kf-select${
+      formOpen ? " open" : ""
+    }" data-act="toggle-menu" data-menu="form"><span>${esc(s.form)}</span><i class="caret"></i></button>${
+      formOpen ? formMenu(s.form) : ""
+    }</div></label><label class="kf-field"><span><i>*</i>药房</span><span class="ph-row"><button type="button" class="ph-current" data-act="more-pharmacy"><i class="ph-logo" style="background:${
+      ph.tone
+    }">${esc(ph.mark || "药")}</i><b>${esc(ph.name)}</b></button><em class="ph-price">¥${unitText(
+      ph.unit
+    )}/帖</em><button type="button" class="btn btn-text" data-act="toggle-menu" data-menu="regions">查看代煎区域</button></span>${
+      s.menu === "regions" ? `<div class="kf-pop"><b>代煎区域</b><p>${esc(ph.regions || "全国")}</p></div>` : ""
+    }</label></div></section><section class="kf-card"><div class="kf-card-h"><b>RP</b><span class="kf-tools"><button class="btn btn-ghost kf-mini" data-act="open-common">调用常用方</button><button class="btn btn-ghost kf-mini" data-act="open-history">调用历史方</button><button class="btn btn-ghost kf-mini" data-act="save-common">存为常用方</button><button class="btn btn-ghost kf-mini" data-act="open-times">按倍改量</button><button class="btn btn-ghost kf-mini" data-act="open-compare">对比处方</button><button class="btn btn-ghost kf-mini" data-act="open-recognize">快捷识方</button><button class="btn btn-ghost kf-mini" data-act="clear-herbs">清空药材</button></span></div><div class="herb-line">${s.herbs
+      .map(
+        (h, i) =>
+          `<div class="herb-pill"><i class="herb-dot"></i><b>${esc(h.name)}</b>${
+            h.float ? `<em class="herb-up">上浮${h.float}g</em>` : ""
+          }<input data-bind="solution.herbs.${i}.dose" data-render="1" value="${esc(h.dose)}"/><span>g</span><button type="button" class="herb-x" data-act="del-herb" data-i="${i}">×</button></div>`
+      )
       .join(
         ""
-      )}</select><div class="between" style="margin-top:10px"><label class="solution-field-label">药房</label><button class="btn btn-text" data-act="more-pharmacy">更多药房</button></div><button class="pharmacy-row" data-act="more-pharmacy"><b>${esc(
-      ph.name
-    )}</b><span class="tag ${ph.status === "正常接单" ? "ok" : "warn"}">${esc(ph.status)}</span><div class="sub">${esc(
-      ph.place
-    )} · 患者常住地可配送${ph.decoct ? " · 可代煎" : ""}</div></button>${
-      ph.status !== "正常接单" ? `<p class="warn-line">药房休息，请选择药房</p>` : ""
-    }</div><div class="solution-take-type-options"><span>用药方式</span><button class="btn btn-ghost${
-      s.usage === "内服" ? " active" : ""
-    }" data-act="usage" data-v="内服">内服</button><button class="btn btn-ghost${
-      s.usage === "外用" ? " active" : ""
-    }" data-act="usage" data-v="外用">外用</button></div>${
-      s.form === "中药饮片"
-        ? `<div class="solution-dosage-row"><span>代煎偏好</span><button class="btn btn-ghost${
-            s.decoct === "代煎" ? " active" : ""
-          }" data-act="decoct" data-v="代煎">代煎</button><button class="btn btn-ghost${
-            s.decoct === "不代煎" ? " active" : ""
-          }" data-act="decoct" data-v="不代煎">自煎</button>${
-            s.decoct === "代煎"
-              ? `<button class="btn btn-text" data-act="decoct-spec">规格 ${esc(s.spec)}</button>`
-              : `<span class="note">饮片自煎时，单包、兑入由患者自行处理。</span>`
-          }</div>`
+      )}</div><div class="add-wrap"><button type="button" class="add-dash" data-act="toggle-menu" data-menu="add">+ 添加药材</button>${
+      s.menu === "add"
+        ? `<div class="kf-drop add-drop"><input class="control" data-bind="solution.herbQ" data-render="1" placeholder="请输入药材" value="${esc(
+            s.herbQ
+          )}"/>${D.catalog
+            .filter((c) => !s.herbQ || c.name.includes(s.herbQ))
+            .slice(0, 8)
+            .map((c) => `<button type="button" data-act="pick-herb" data-name="${esc(c.name)}">${esc(c.name)}</button>`)
+            .join("") || `<div class="empty">没有找到相关药材</div>`}</div>`
         : ""
-    }${s.form.includes("丸") ? `<button class="linkish" data-act="pill-intro">查看丸剂介绍</button><p class="sub">每次 ${esc(
-      s.times
-    )} 颗，预计可用 7 天</p>` : ""}${
-      s.form === "散剂"
-        ? `<div class="usage-note"><b>散剂制作说明</b><p>【加工时间】2天内发出</p><p>【储存方式】密封，请置于阴凉干燥处</p><p>【出粉率】70%-90%（矿石类药材重量不计算在内）</p><p>【目数】80目-100目</p></div>`
-        : ""
-    }${
-      s.form === "切片膏" || s.form === "流浸膏"
-        ? `<button class="linkish" data-act="open-aux">选择辅料 · ${p.diabetes ? "有糖尿病" : "无糖尿病"}</button>`
-        : ""
-    }<div class="solution-dosage-row"><span>每日</span><input class="control tiny" data-bind="solution.perDay" value="${esc(
+    }</div><p class="herb-sum">共${s.herbs.length}味药材，${grams}g，¥${unitText(
+      ph.unit
+    )}/帖 <button type="button" class="btn btn-text" data-act="open-detail-price">查看明细</button></p><div class="kf-line"><span>用药方式</span>${radios(
+      "usage",
+      s.usage,
+      ["内服", "外用"]
+    )}<span class="gap">代煎偏好</span>${radios("decoct", s.decoct, DECOCT_OPTS)}</div><div class="kf-line"><span>选择规格</span>${selectBox(
+      "spec",
+      s.spec,
+      SPEC_OPTS,
+      s.spec,
+      "set-spec"
+    )}<em class="hint">患者选择代煎时使用此规格</em></div><div class="kf-line dose-line"><span>用量</span><span>共</span><input class="control tiny" data-bind="solution.posts" data-render="1" value="${esc(
+      s.posts
+    )}"/><span>帖，每日</span><input class="control tiny" data-bind="solution.perDay" data-render="1" value="${esc(
       s.perDay
-    )}"/><span>帖，1帖分</span><input class="control tiny" data-bind="solution.times" value="${esc(
+    )}"/><span>帖，1帖分</span><input class="control tiny" data-bind="solution.times" data-render="1" value="${esc(
       s.times
-    )}"/><span>次服用</span></div><label class="solution-field-label">用法和医嘱</label><textarea class="control" data-bind="solution.note">${esc(
+    )}"/><span>次服用</span></div><div class="kf-grid-2 advise"><label class="kf-field"><span>医嘱 <button type="button" class="btn btn-text" data-act="toggle-menu" data-menu="phrase">常用医嘱</button></span><textarea class="control" data-bind="solution.note" data-count="1000" placeholder="请输入内容">${esc(
       s.note
-    )}</textarea><label class="solution-field-label">诊金：开方时可设置</label><input class="control" data-bind="solution.fee" data-render="1" value="${esc(
-      s.fee
-    )}"/><button class="linkish" data-act="open-visible">购药前处方是否可见：${esc(
-      s.visible
-    )}</button><div class="price"><div class="kv"><span>药材费用</span><b>￥${cost.toFixed(2)}</b></div><div class="kv"><span>加工费</span><b>￥${process.toFixed(
-      2
-    )}</b></div><div class="kv"><span>诊金</span><b>${Number(s.fee) ? "￥" + Number(s.fee).toFixed(2) : "免费"}</b></div><div class="kv"><span>代煎费</span><b>${
-      s.decoct === "代煎" && s.form === "中药饮片" ? "￥6.00" : "无"
-    }</b></div><div class="kv"><span>快递收取</span><b>到付</b></div><div class="kv"><span>方案费用</span><b>￥${(
-      total + (s.decoct === "代煎" && s.form === "中药饮片" ? 6 : 0)
-    ).toFixed(2)}</b></div></div></div><div class="rx-actions"><button class="btn btn-ghost" data-act="save-draft">存草稿</button><button class="btn btn-primary" data-act="send-solution">发送给患者</button></div></section></div></div>`;
+    )}</textarea><em class="kf-count">${(s.note || "").length}/1000</em>${
+      s.menu === "phrase"
+        ? `<div class="kf-drop">${PHRASES.map(
+            (p) => `<button type="button" class="kf-opt" data-act="use-phrase" data-v="${esc(p)}">${esc(p)}</button>`
+          ).join("")}</div>`
+        : ""
+    }</label><label class="kf-field"><span>药房留言</span><textarea class="control" disabled placeholder="不支持药房留言，可在医嘱中补充"></textarea><em class="kf-count">0/200</em></label></div><div class="kf-card-h setting-h"><b>方案设置</b></div><div class="kf-grid-4 setting"><label class="kf-field"><span>设置诊金 <em>收 ￥</em></span>${selectBox(
+      "fee",
+      s.fee,
+      FEE_OPTS,
+      s.fee,
+      "set-fee"
+    )}${
+      s.fee === "自定义"
+        ? `<input class="control" data-bind="solution.feeCustom" data-render="1" placeholder="请输入金额" value="${esc(s.feeCustom)}"/>`
+        : ""
+    }</label><label class="kf-field"><span>患者在线查看方案</span>${selectBox(
+      "visible",
+      s.visible,
+      VISIBLE_OPTS.map((pair) => pair[0]),
+      s.visible,
+      "set-visible"
+    )}</label><label class="kf-field"><span>随访时间</span>${selectBox(
+      "follow",
+      s.follow,
+      FOLLOW_OPTS,
+      s.follow,
+      "set-follow"
+    )}</label><label class="kf-field"><span>其他设置</span>${selectBox(
+      "tier",
+      s.priceTier,
+      TIER_OPTS,
+      s.priceTier,
+      "set-tier"
+    )}</label></div><div class="kf-total"><div><span>总计</span><b>¥${money(total)}</b><button type="button" class="btn btn-text" data-act="open-detail-price">查看明细</button>${
+      (ph.unit || 0) * Number(s.posts || 0) >= 80 ? `<em class="ship">药价满80已包邮</em>` : ""
+    }</div><span><button class="btn btn-ghost" data-act="save-draft">存为草稿</button><button class="btn btn-primary" data-act="send-solution">确认并发送给患者</button></span></div></section></div><aside class="kf-side"><div class="kf-card-h"><b>继续开方</b></div><div class="kf-tabs">${tabs
+      .map(
+        (t) =>
+          `<button type="button" class="${s.continueTab === t ? "on" : ""}" data-act="continue-tab" data-v="${t}">${t}</button>`
+      )
+      .join("")}</div><div class="kf-queue">${
+      queue.length
+        ? queue
+            .map((q) => {
+              const i = D.queue.indexOf(q);
+              return `<div class="q-item"><i class="q-avatar">${esc(q.name.slice(0, 1))}</i><div><b>${esc(
+                q.name
+              )}</b><span>${esc(q.phone)}</span><em>${esc(q.date)} ${esc(q.tag)}</em><small>${esc(q.gender)} ${q.age}岁</small></div><button class="btn btn-ghost kf-mini" data-act="fill-queue" data-i="${i}">开方</button></div>`;
+            })
+            .join("")
+        : `<div class="empty">暂无患者</div>`
+    }</div></aside></div>`;
   }
+
   function suggestHerbs() {
     const q = (S.solution.herbQ || "").trim();
     if (!q) return "";
@@ -601,30 +761,78 @@
   }
   function viewSolutions() {
     const rows = S.solutions.filter((s) => {
-      if (S.solStatus !== "全部" && s.status !== S.solStatus && s.pay !== S.solStatus) return false;
-      if (S.solSource !== "全部" && s.source !== S.solSource) return false;
-      if (S.solQ && !(s.patient + s.disease + s.syndrome).includes(S.solQ)) return false;
+      if (S.solStatus && s.status !== S.solStatus) return false;
+      if (S.solSource && s.source !== S.solSource) return false;
+      if (S.solForm && s.form !== S.solForm) return false;
+      if (S.solDisease && !(s.disease || "").includes(S.solDisease)) return false;
+      if (S.solQ && !(s.patient + s.disease + (s.rxBrief || "")).includes(S.solQ)) return false;
+      if (S.solRange === "今天" && !String(s.time).startsWith("2026-12-08")) return false;
+      if (S.solRange === "昨天" && !String(s.time).startsWith("2026-12-07")) return false;
+      if (S.solRange === "近7天" && String(s.time) < "2026-12-01") return false;
+      if (S.solRange === "本月" && !String(s.time).startsWith("2026-12")) return false;
       return true;
     });
-    return `<div class="card pad"><div class="filters"><input class="control" style="width:280px" placeholder="请搜索患者姓名、诊断、药材名" data-bind="solQ" value="${esc(
+    const ranges = ["今天", "昨天", "近7天", "本月"];
+    const forms = ["", "中药饮片", "免煎颗粒", "水丸", "散剂", "切片膏"];
+    const types = ["", "个人工作室", "明医好方"];
+    const statuses = ["", "已购药", "未购药", "药房已拒单", "待发药"];
+    return `<div class="sm-page"><div class="sm-card"><div class="sm-search"><input class="control" data-bind="solQ" placeholder="请搜索患者姓名、诊断、药材名" value="${esc(
       S.solQ
-    )}"/><select class="control" data-bind="solStatus" data-render="1">${["全部", "未购药", "已购药", "药房已拒单", "待发药", "待支付", "已支付"]
-      .map((x) => `<option${S.solStatus === x ? " selected" : ""}>${x}</option>`)
-      .join("")}</select><select class="control" data-bind="solSource" data-render="1">${["全部", "开方", "明医好方"]
-      .map((x) => `<option${S.solSource === x ? " selected" : ""}>${x}</option>`)
+    )}"/><button class="btn btn-primary" data-act="render">搜索</button><button class="btn btn-ghost" data-act="reset-sol">重置</button></div><div class="sm-filters"><label>辨病<input class="control" data-bind="solDisease" placeholder="请输入内容" value="${esc(
+      S.solDisease
+    )}"/></label><label>剂型<select class="control" data-bind="solForm" data-render="1">${forms
+      .map((f) => `<option value="${f}"${S.solForm === f ? " selected" : ""}>${f || "请选择剂型"}</option>`)
+      .join("")}</select></label><label>方案类型<select class="control" data-bind="solSource" data-render="1">${types
+      .map((f) => `<option value="${f}"${S.solSource === f ? " selected" : ""}>${f || "请选择类型"}</option>`)
+      .join("")}</select></label><label>方案状态<select class="control" data-bind="solStatus" data-render="1">${statuses
+      .map((f) => `<option value="${f}"${S.solStatus === f ? " selected" : ""}>${f || "请选择状态"}</option>`)
       .join(
         ""
-      )}</select><button class="btn btn-primary" data-act="render">搜索</button><button class="btn btn-ghost" data-act="reset-sol">重置</button><button class="btn btn-ghost" data-act="clinic-log">生成门诊日志</button></div><table class="table"><thead><tr><th>患者</th><th>辨病</th><th>剂型</th><th>方案来源</th><th>方案状态</th><th>诊金</th><th>开方时间</th><th>操作</th></tr></thead><tbody>${rows
-      .map((s) => {
-        const i = S.solutions.indexOf(s);
-        return `<tr><td>${esc(s.patient)}</td><td>${esc(s.disease)}<div class="sub">${esc(s.syndrome)}</div></td><td>${esc(
-          s.form
-        )}</td><td>${esc(s.source)}</td><td>${statusTag(s.status)} ${statusTag(s.pay)}</td><td>${
-          s.fee ? "¥" + s.fee : "免费"
-        }</td><td>${esc(s.time)}</td><td><button class="btn btn-text" data-act="view-sol" data-i="${i}">查看</button><button class="btn btn-text" data-act="copy-sol" data-i="${i}">复制方案</button></td></tr>`;
-      })
-      .join("")}</tbody></table><div class="note" style="margin-top:8px">共 ${rows.length} 条</div></div>`;
+      )}</select></label></div><div class="sm-time"><span>开方时间</span><input class="control" placeholder="开始日期" /><span>-</span><input class="control" placeholder="结束日期" />${ranges
+      .map((r) => `<button type="button" class="btn btn-ghost kf-mini${S.solRange === r ? " on" : ""}" data-act="sol-range" data-v="${r}">${r}</button>`)
+      .join("")}</div><table class="table sm-table"><thead><tr><th>开方时间</th><th>患者</th><th>诊断</th><th>处方</th><th>方案来源</th><th>方案状态</th><th>诊金</th><th>操作</th></tr></thead><tbody>${
+      rows.length
+        ? rows
+            .map((s) => {
+              const i = S.solutions.indexOf(s);
+              return `<tr><td>${esc(s.time)}</td><td>${esc(s.patient)}<div class="sub">${esc(s.gender || "")} ${esc(
+                s.age || ""
+              )}岁</div></td><td>${esc(s.disease)}</td><td>${esc(s.rxBrief || s.form)}</td><td>${esc(
+                s.source
+              )}</td><td><i class="dot ok"></i>${esc(s.status)}</td><td>${s.fee ? "¥" + s.fee : "免费"}</td><td><button class="btn btn-text" data-act="copy-sol" data-i="${i}">复制方案</button><button class="btn btn-text" data-act="view-sol" data-i="${i}">查看</button></td></tr>`;
+            })
+            .join("")
+        : `<tr><td colspan="8"><div class="empty">还没有方案</div></td></tr>`
+    }</tbody></table><div class="sm-pager"><span>共 ${rows.length} 条</span><span>20条/页</span><button class="on">1</button><button disabled>‹</button><button disabled>›</button></div></div>${
+      S.solDrawer != null ? solDrawer(S.solDrawer) : ""
+    }</div>`;
   }
+  function solDrawer(i) {
+    const s = S.solutions[i];
+    if (!s) return "";
+    const herbs = s.herbs || [];
+    const cells = herbs
+      .map((h) => `<span>${esc(h[0])} ${h[1]}g</span>`)
+      .join("");
+    return `<div class="sol-mask" data-act="close-drawer"></div><aside class="sol-drawer"><header><b>方案</b><button class="x" data-act="close-drawer">×</button></header><div class="sol-status"><b>${esc(
+      s.sign || s.status
+    )}</b><p>*${esc(s.visible || "购药前后药材和克数皆可见")}</p><button class="btn btn-text" data-act="toast-ok" data-msg="订单详情为原型示例">查看订单</button></div><section><div class="between"><b>方案</b><span><button class="btn btn-text" data-act="toast-ok" data-msg="已发送到打印">打印</button><button class="btn btn-text" data-act="copy-sol" data-i="${i}">复制方案</button></span></div><p class="sub">开方时间：${esc(
+      s.time
+    )}</p><div class="kv"><span>科室</span><b>${esc(s.dept || "中医科")}</b></div><div class="sol-person"><span>姓名<br/>${esc(
+      s.patient
+    )}</span><span>年龄<br/>${esc(s.age)}岁</span><span>性别<br/>${esc(s.gender)}</span></div><p>临床诊断</p><p>${esc(
+      s.disease
+    )}</p><h3>Rp · ${esc(s.form)}</h3><div class="rp-grid">${cells}</div><p class="usage-line">用法（${esc(
+      s.usage || "内服"
+    )}）<br/>共${s.posts || 7}帖，每日${s.perDay || 1}帖，1帖分${s.times || 2}次服用</p><p>代煎标准(${esc(
+      s.decoct || "推荐代煎"
+    )})：默认（${esc(s.spec || "150ml/包")}）</p><button class="btn btn-text" data-act="save-from-sol" data-i="${i}">存为常用方</button><div class="kv"><span>药房</span><b>${esc(
+      s.pharmacy
+    )}</b></div><div class="kv"><span>患者</span><b>${esc(s.patient)} ${esc(s.gender)} ${esc(s.age)}岁</b></div><div class="kv"><span>订单费用</span><b>¥${Number(
+      s.drug
+    ).toFixed(2)}</b></div><button class="record-fold" data-act="toast-ok" data-msg="病案记录患者不可见">病案记录 <em>患者不可见</em><span>展开</span></button></section></aside>`;
+  }
+
   function viewClassical() {
     const r = route();
     const type = r.p[2] || "drugs";
@@ -960,11 +1168,11 @@
     else if (p[0] === "assistant") html = viewAssistant();
     else if (p[0] === "dashboard") html = shell("首页", D.doctor.studio, viewDashboard());
     else if (p[0] === "solution" && p[1] === "createProtocol") html = shell("开明医好方", "线上开方", viewProtocol());
-    else if (p[0] === "solution") html = shell("线上开方", "开方", viewSolution(), true);
+    else if (p[0] === "solution") html = shell("线上开方", "", viewSolution(), true);
     else if (p[0] === "consult") html = shell("咨询", "会话", viewConsult(), true);
     else if (p[0] === "clinic" && p[1] === "detail") html = shell("预约详情", "门诊预约", viewClinicDetail(Number(p[2])));
     else if (p[0] === "clinic") html = shell("门诊预约", "最近预约与历史预约", viewClinic());
-    else if (p[0] === "solutionManage") html = shell("方案管理", "线上开方", viewSolutions());
+    else if (p[0] === "solutionManage") html = shell("方案管理", "", viewSolutions(), true);
     else if (p[0] === "classical") html = shell("经典", "", viewClassical(), true);
     else if (p[0] === "medical-case" && p[1] === "create") html = shell("新建医案", "医案", viewCaseForm(null));
     else if (p[0] === "medical-case" && p[1] === "folders" && p[2] != null) html = shell("医案夹详情", "医案", viewFolderDetail(Number(p[2])));
@@ -1116,22 +1324,54 @@
       toast("已切换患者");
     },
     "open-common"() {
+      const cat = S.commonCat || "我的";
+      const tab = S.commonTab || "全部";
+      const list = D.commonFormulas.filter((f) => (f.group || "我的") === cat);
       modal(
-        "调用常用方",
-        `<div class="filters"><input class="control" id="common-q" placeholder="搜索方名、药名、主治、病机等"/><label class="sub"><input type="checkbox" id="only-mine"/> 只看我的常用方</label><button class="btn btn-ghost" data-act="group-manage">分组管理</button></div><div class="sub" style="margin:8px 0">分组 · 我的-失眠</div>${
-          D.commonFormulas
+        "常用方",
+        `<div class="cf-modal"><aside>${(D.formulaGroups || ["我的"])
+          .map(
+            (g) =>
+              `<button type="button" class="${cat === g ? "on" : ""}" data-act="common-cat" data-v="${esc(g)}">${esc(g)}</button>`
+          )
+          .join(
+            ""
+          )}</aside><div><div class="cf-bar"><input id="common-q" class="control" placeholder="搜索"/><span><button type="button" class="${
+          tab === "全部" ? "on" : ""
+        }" data-act="common-tab" data-v="全部">全部</button><button type="button" class="${
+          tab === "未分组" ? "on" : ""
+        }" data-act="common-tab" data-v="未分组">未分组</button><button type="button" class="btn btn-text" data-act="group-manage">设置</button></span></div><div class="cf-head"><span>方名</span><span>方剂信息</span><span>操作</span></div>${
+          list
             .map(
               (f) =>
-                `<div class="entry"><div><b>${esc(f.name)}</b><div class="sub">诊断：${esc(f.disease)} · ${esc(
-                  f.syndrome || ""
-                )}</div><div class="sub">药方组成：${f.herbs.map((h) => esc(h[0]) + h[1] + "g").join("、")}</div>${
-                  f.note ? `<div class="sub">备注：${esc(f.note)}</div>` : ""
-                }</div><span><button class="btn btn-primary" data-act="use-common" data-id="${f.id}">加入处方</button><button class="btn btn-text" data-act="edit-common" data-id="${f.id}">编辑</button><button class="btn btn-text" data-act="del-common" data-id="${f.id}">删除</button></span></div>`
+                `<div class="cf-row" data-formula="${esc(f.name + (f.info || ""))}"><b>${esc(f.name)}</b><p>${esc(
+                  f.info || f.herbs.map((h) => h[0] + h[1] + "g").join("、")
+                )}</p><span><button class="btn btn-text" data-act="common-detail" data-id="${
+                  f.id
+                }">详情</button><button class="btn btn-primary kf-mini" data-act="use-common" data-id="${f.id}">加入处方</button><button class="btn btn-text" data-act="del-common" data-id="${
+                  f.id
+                }">…</button></span></div>`
             )
             .join("") || `<div class="empty">还没有常用方哦</div>`
-        }`,
-        `<button class="btn btn-ghost" data-act="close">关闭</button>`,
+        }</div></div>`,
+        "",
         true
+      );
+    },
+    "common-cat"(el) {
+      S.commonCat = el.dataset.v;
+      acts["open-common"]();
+    },
+    "common-tab"(el) {
+      S.commonTab = el.dataset.v;
+      acts["open-common"]();
+    },
+    "common-detail"(el) {
+      const f = D.commonFormulas.find((x) => x.id === el.dataset.id);
+      modal(
+        f.name,
+        `<p>${esc(f.info || "")}</p><p class="sub">${esc(f.disease || "")} ${esc(f.syndrome || "")}</p>`,
+        `<button class="btn btn-ghost" data-act="open-common">返回</button><button class="btn btn-primary" data-act="use-common" data-id="${f.id}">加入处方</button>`
       );
     },
     "group-manage"() {
@@ -1169,21 +1409,30 @@
       applyFormula(f.herbs, f.disease);
     },
     "open-history"() {
+      const rows = S.historyAll ? D.historyFormulas : [];
       modal(
-        "调用历史方",
-        `<div class="filters"><input class="control" placeholder="搜索患者姓名、诊断、药材名" style="width:240px"/><button class="btn btn-ghost" data-act="toast-ok" data-msg="已重置">重置</button><button class="btn btn-ghost" data-act="toast-ok" data-msg="已切换为查看全部历史方">查看全部历史方</button></div><div class="tabs" style="margin:8px 0"><button class="on">我的</button><button data-act="toast-ok" data-msg="已切换到全部">全部</button></div>${D.historyFormulas
-          .map(
-            (f) =>
-              `<div class="entry"><div><b>${esc(f.patient)}</b><div class="sub">开方时间：${esc(f.time)}</div><div class="sub">诊断：${esc(
-                f.disease
-              )} · 剂型：${esc(f.form)}</div><div class="sub">药方组成：${f.herbs
-                .map((h) => esc(h[0]) + h[1] + "g")
-                .join("、")}</div></div><button class="btn btn-primary" data-act="ask-history" data-id="${f.id}">选择此方</button></div>`
-          )
-          .join("")}`,
-        `<button class="btn btn-ghost" data-act="close">关闭</button>`,
+        "历史方",
+        `<div class="hist-bar"><input class="control" placeholder="搜索患者姓名、诊断、药材名"/><button class="btn btn-primary" data-act="toast-ok" data-msg="已按条件搜索">搜索</button><button class="btn btn-ghost" data-act="toast-ok" data-msg="已重置">重置</button><label class="agree"><input type="checkbox" data-act="history-toggle" ${
+          S.historyAll ? "checked" : ""
+        }/> 查看全部历史方</label></div><div class="cf-head"><span>开方时间</span><span>患者</span><span>方案信息</span><span>操作</span></div>${
+          rows.length
+            ? rows
+                .map(
+                  (f) =>
+                    `<div class="cf-row"><b>${esc(f.time)}</b><p>${esc(f.patient)} · ${esc(f.disease)}</p><span>${esc(
+                      f.form
+                    )}</span><button class="btn btn-primary kf-mini" data-act="ask-history" data-id="${f.id}">选择此方</button></div>`
+                )
+                .join("")
+            : `<div class="hist-empty"><div class="printer"></div><p>还没有历史方哦</p></div>`
+        }`,
+        "",
         true
       );
+    },
+    "history-toggle"() {
+      S.historyAll = !S.historyAll;
+      acts["open-history"]();
     },
     "ask-history"(el) {
       const f = D.historyFormulas.find((x) => x.id === el.dataset.id);
@@ -1204,24 +1453,16 @@
     "open-recognize"() {
       modal(
         "快捷识方",
-        `<div class="tabs"><button class="on">输入处方</button><button data-act="recognize-photo">图片识方</button><button data-act="recognize-voice">语音识别</button></div><p class="sub">请填写处方内容，例如黄芪30 甘草6。</p><textarea class="control" id="recognize-text" placeholder="输入处方">黄芪30 酸枣仁15 甘草6</textarea>`,
-        `<button class="btn btn-ghost" data-act="close">取消</button><button class="btn btn-primary" data-act="do-recognize">录入</button>`,
-        true
+        `<label class="kf-field"><span>输入处方</span><textarea class="control" id="recognize-text" data-count="500" placeholder="请填写"></textarea><em class="kf-count">0/500</em></label><label class="kf-field"><span>图片识方</span><button type="button" class="btn btn-ghost" data-act="recognize-photo">点击上传图片</button></label><label class="kf-field"><span>语音识别</span><button type="button" class="btn btn-ghost" data-act="recognize-voice">开始录音</button></label>`,
+        `<button class="btn btn-ghost" data-act="close">取消</button><button class="btn btn-primary" data-act="do-recognize">录入</button>`
       );
     },
     "recognize-photo"() {
-      modal(
-        "图片识方",
-        `<div class="empty">点击上传图片</div><p class="sub">重新上传图片后会覆盖上一次识别结果。</p>`,
-        `<button class="btn btn-ghost" data-act="open-recognize">返回</button><button class="btn btn-primary" data-act="toast-ok" data-msg="图片识别成功">录入</button>`
-      );
+      toast("请选择处方图片。原型不实际上传。");
     },
     "recognize-voice"() {
-      modal(
-        "语音识别",
-        `<p>正在录音。再说一遍药材和剂量，停止后写入处方。</p>`,
-        `<button class="btn btn-ghost" data-act="open-recognize">停止录音</button><button class="btn btn-primary" data-act="toast-ok" data-msg="已写入识别文字">开始录音</button>`
-      );
+      toast(S.recording ? "已停止录音" : "开始录音");
+      S.recording = !S.recording;
     },
     "do-recognize"() {
       const text = ((document.getElementById("recognize-text") || {}).value || "").trim();
@@ -1241,10 +1482,10 @@
       toast("处方已录入");
     },
     "open-times"() {
-      const total = S.solution.herbs.reduce((s, h) => s + h.dose, 0);
+      const total = S.solution.herbs.reduce((sum, h) => sum + Number(h.dose || 0), 0);
       modal(
         "按倍改量",
-        `<div class="kv"><span>当前总剂量</span><b>${total}g</b></div><label class="sub">倍数</label><input class="control" id="times-num" value="2" /><p class="sub">所有药材按倍改量后将四舍五入取整。修改后总剂量约 ${total * 2}g。</p>`,
+        `<p>所有药材按倍改量后将四舍五入取整</p><p class="times-line">当前总剂量 <b>${total}g</b> × <input id="times-num" value="1.0"/> 倍</p><p>修改后总剂量 <b id="times-out">${total}g</b></p>`,
         `<button class="btn btn-ghost" data-act="close">取消</button><button class="btn btn-primary" data-act="do-times">保存</button>`
       );
     },
@@ -1274,19 +1515,30 @@
     "save-common"() {
       modal(
         "存为常用方",
-        `<input class="control" id="common-name" placeholder="请填写常用方名称" value="${esc(S.solution.disease)}加减"/><textarea class="control" id="common-note" placeholder="备注"></textarea>`,
+        `<label class="save-row"><span><i>*</i>常用方名称</span><input class="control" id="common-name" maxlength="20" placeholder="请填写" value=""/><em>0/20</em></label><label class="save-row"><span><i>*</i>剂型</span><select class="control" id="common-form"><option>${esc(
+          S.solution.form
+        )}</option><option>免煎颗粒</option><option>中药饮片</option></select></label><label class="save-row"><span>分组</span><select class="control" id="common-group"><option value="">选择分组</option>${(
+          D.formulaGroups || []
+        )
+          .map((g) => `<option>${esc(g)}</option>`)
+          .join(
+            ""
+          )}</select></label><label class="save-row"><span>备注</span><textarea class="control" id="common-note" maxlength="200" placeholder="请填写备注"></textarea><em>0/200</em></label>`,
         `<button class="btn btn-ghost" data-act="close">取消</button><button class="btn btn-primary" data-act="do-save-common">保存</button>`
       );
     },
     "do-save-common"() {
-      const name = (document.getElementById("common-name") || {}).value || "未命名常用方";
+      const name = ((document.getElementById("common-name") || {}).value || "").trim();
+      if (!name) return toast("请填写常用方名称");
       D.commonFormulas.unshift({
         id: "c" + Date.now(),
         name,
         disease: S.solution.disease,
         syndrome: S.solution.syndrome,
+        group: (document.getElementById("common-group") || {}).value || "我的",
+        info: S.solution.herbs.map((h) => h.name + h.dose + "g").join("、"),
         note: (document.getElementById("common-note") || {}).value || "",
-        herbs: S.solution.herbs.map((h) => [h.name, h.dose])
+        herbs: S.solution.herbs.map((h) => [h.name, Number(h.dose)])
       });
       S.modal = null;
       toast("已成功保存至您的常用方");
@@ -1347,9 +1599,113 @@
       S.modal = null;
       toast("草稿保存成功");
     },
+    "toggle-menu"(el) {
+      const m = el.dataset.menu;
+      S.solution.menu = S.solution.menu === m ? "" : m;
+      render();
+    },
+    "set-gender"(el) {
+      S.solution.gender = el.dataset.v;
+      S.solution.menu = "";
+      render();
+    },
+    "set-fee"(el) {
+      S.solution.fee = el.dataset.v;
+      S.solution.menu = "";
+      render();
+    },
+    "set-follow"(el) {
+      S.solution.follow = el.dataset.v;
+      S.solution.menu = "";
+      render();
+    },
+    "set-tier"(el) {
+      S.solution.priceTier = el.dataset.v;
+      S.solution.menu = "";
+      render();
+    },
+    "add-disease"() {
+      const name = (S.solution.disease || "").trim();
+      if (!name) return toast("请输入辨病");
+      S.solution.diseases.push(name);
+      S.solution.disease = name;
+      render();
+    },
+    "drop-disease"(el) {
+      S.solution.diseases.splice(Number(el.dataset.i), 1);
+      render();
+    },
+    "clear-patient"() {
+      S.solution.name = "";
+      S.solution.gender = "";
+      S.solution.age = "";
+      S.solution.disease = "";
+      S.solution.diseases = [];
+      S.solution.syndrome = "";
+      S.solution.record = "";
+      render();
+    },
+    "fill-queue"(el) {
+      const q = D.queue[el.dataset.i];
+      if (!q) return;
+      S.solution.name = q.name;
+      S.solution.gender = q.gender;
+      S.solution.age = q.age;
+      const known = D.patients.find((p) => p.name === q.name);
+      S.solution.patientId = known ? known.id : "";
+      if (known) {
+        S.solution.disease = known.disease;
+        S.solution.syndrome = known.syndrome;
+      }
+      toast("已带入 " + q.name);
+    },
+    "continue-tab"(el) {
+      S.solution.continueTab = el.dataset.v;
+      render();
+    },
+    "use-phrase"(el) {
+      S.solution.note = el.dataset.v;
+      S.solution.menu = "";
+      render();
+    },
+    "open-record"() {
+      modal(
+        "问诊记录",
+        `<p class="sub">患者不可见</p><textarea class="control" id="record-text">${esc(S.solution.record)}</textarea>`,
+        `<button class="btn btn-ghost" data-act="close">取消</button><button class="btn btn-primary" data-act="save-record">确定</button>`
+      );
+    },
+    "save-record"() {
+      S.solution.record = (document.getElementById("record-text") || {}).value || "";
+      S.modal = null;
+      render();
+    },
+    "close-drawer"() {
+      S.solDrawer = null;
+      render();
+    },
+    "sol-range"(el) {
+      S.solRange = S.solRange === el.dataset.v ? "" : el.dataset.v;
+      render();
+    },
+    "save-from-sol"(el) {
+      const s = S.solutions[el.dataset.i];
+      D.commonFormulas.unshift({
+        id: "c" + Date.now(),
+        group: "我的",
+        name: (s.disease || "常用方").slice(0, 12),
+        disease: s.disease,
+        syndrome: "",
+        info: (s.herbs || []).map((h) => h[0] + h[1] + "g").join("、"),
+        herbs: s.herbs || []
+      });
+      toast("已存为常用方");
+    },
     "send-solution"() {
-      const p = patient();
-      if (!S.solution.disease) return toast("请填写辨病。");
+      if (!S.solution.name) return toast("请填写姓名");
+      if (!S.solution.gender) return toast("请选择性别");
+      if (!S.solution.age) return toast("请填写年龄");
+      if (!S.solution.disease && !S.solution.diseases.length) return toast("请填写辨病");
       if (!S.solution.herbs.length) return toast("药材不能为空，请添加处方。");
       const lacks = lackNames();
       if (lacks.length) {
@@ -1477,31 +1833,63 @@
       toast("已调整至可调配剂量");
     },
     "more-pharmacy"() {
+      const sub = S.pharmSub || "";
+      const left = FORM_MENU.map((item) => {
+        if (item.children) {
+          const open = sub === item.key;
+          return `<button type="button" class="kf-form-item${open ? " on" : ""}" data-act="pharm-sub" data-v="${item.key}">${
+            item.label
+          }${item.badge ? `<em class="season">${item.badge}</em>` : ""}<i class="arrow">›</i></button>${
+            open
+              ? `<div class="kf-sub">${item.children
+                  .map(
+                    (c) =>
+                      `<button type="button" data-act="set-form" data-v="${esc(c)}" class="${
+                        S.solution.form === c ? "on" : ""
+                      }">${esc(c)}</button>`
+                  )
+                  .join("")}</div>`
+              : ""
+          }`;
+        }
+        if (item.go) return `<a class="kf-form-item" href="#${item.go}">${item.label}</a>`;
+        return `<button type="button" class="kf-form-item${S.solution.form === item.key ? " on" : ""}" data-act="set-form" data-v="${esc(
+          item.key
+        )}">${item.label}</button>`;
+      }).join("");
+      const cards = D.pharmacies
+        .map(
+          (x) =>
+            `<article class="ph-card" data-pharmacy="${esc(x.name)}"><i class="ph-logo" style="background:${x.tone}">${esc(
+              x.mark || "药"
+            )}</i><div><b>${esc(x.name)}</b><p class="sub">${esc(x.minHerb || "")}　${esc(x.decoctFee || "")}　${esc(
+              x.minPost || ""
+            )}　${esc(x.bag || "")}</p><p class="sub">${esc(x.ship || "")}${x.decoctShip ? "　" + esc(x.decoctShip) : ""}</p><p class="sub">发货地：${esc(
+              x.from || ""
+            )}${x.flash ? "　" + esc(x.flash) : ""}</p><p>单价：¥${unitText(x.unit)}</p><p class="sub">代煎区域：${esc(
+              x.regions || ""
+            )}</p>${x.forms.includes(S.solution.form) ? "" : `<p class="sub">当前剂型无药房</p>`}</div><button class="btn btn-primary" data-act="set-pharmacy" data-id="${
+              x.id
+            }">选择</button></article>`
+        )
+        .join("");
       modal(
         "选择剂型和药房",
-        `<div class="filters">${D.forms
-          .slice(0, 6)
-          .map(
-            (f) =>
-              `<button class="btn btn-ghost${S.solution.form === f ? " active" : ""}" data-act="set-form" data-v="${f}">${f}</button>`
-          )
-          .join("")}</div><input class="control" placeholder="搜索药房" style="margin:8px 0"/><p class="sub">患者常住地 · 浙江杭州</p>${D.pharmacies
-          .map(
-            (x) =>
-              `<button class="list-item" data-act="set-pharmacy" data-id="${x.id}"><b>${esc(x.name)}</b> <span class="tag ${
-                x.status === "正常接单" ? "ok" : "warn"
-              }">${esc(x.status)}</span><div class="sub">${esc(x.place)} · ${
-                x.forms.includes(S.solution.form) ? "当前剂型可接" : "当前剂型无药房"
-              }${lackNames().length ? " · 另有药材齐全药房" : ""}</div></button>`
-          )
-          .join("")}`,
-        `<button class="btn btn-ghost" data-act="close">关闭</button>`,
+        `<div class="ph-modal"><aside class="ph-side">${left}</aside><div class="ph-main"><div class="ph-tools"><input id="pharmacy-q" class="control" placeholder="搜索药房"/><label>患者常住地 <select class="control"><option>无</option><option>浙江杭州</option><option>四川成都</option></select></label><label class="agree"><input type="checkbox" checked/> 优先荐金</label></div>${cards}</div></div>`,
+        "",
         true
       );
     },
+    "pharm-sub"(el) {
+      S.pharmSub = S.pharmSub === el.dataset.v ? "" : el.dataset.v;
+      acts["more-pharmacy"]();
+    },
     "set-form"(el) {
       S.solution.form = el.dataset.v;
-      acts["more-pharmacy"]();
+      S.solution.menu = "";
+      S.pharmSub = "";
+      if (S.modal && S.modal.title === "选择剂型和药房") acts["more-pharmacy"]();
+      else render();
     },
     "set-pharmacy"(el) {
       const ph = D.pharmacies.find((x) => x.id === el.dataset.id);
@@ -1547,7 +1935,9 @@
     },
     "set-spec"(el) {
       S.solution.spec = el.dataset.v;
-      toast("请核对代煎偏好");
+      S.solution.menu = "";
+      S.modal = null;
+      render();
     },
     "pill-intro"() {
       modal(
@@ -1587,8 +1977,11 @@
     },
     "set-visible"(el) {
       S.solution.visible = el.dataset.v;
+      const found = VISIBLE_OPTS.find((pair) => pair[0] === el.dataset.v);
+      if (found) S.solution.visibleLabel = found[1];
+      S.solution.menu = "";
       S.modal = null;
-      toast("方案设置已保存");
+      render();
     },
     "open-detail-price"() {
       const cost = herbCost();
@@ -1732,8 +2125,11 @@
     },
     "reset-sol"() {
       S.solQ = "";
-      S.solStatus = "全部";
-      S.solSource = "全部";
+      S.solDisease = "";
+      S.solForm = "";
+      S.solStatus = "";
+      S.solSource = "";
+      S.solRange = "";
       render();
     },
     "clinic-log"() {
@@ -1748,19 +2144,9 @@
       toast("门诊日志已生成（原型不下载文件）");
     },
     "view-sol"(el) {
-      const s = S.solutions[el.dataset.i];
-      modal(
-        "方案详情",
-        `<div class="kv"><span>患者</span><b>${esc(s.patient)}</b></div><div class="kv"><span>辨病</span><b>${esc(
-          s.disease
-        )} / ${esc(s.syndrome)}</b></div><div class="kv"><span>剂型</span><b>${esc(s.form)}</b></div><div class="kv"><span>药房</span><b>${esc(
-          s.pharmacy
-        )}</b></div><div class="kv"><span>状态</span><b>${esc(s.status)} · ${esc(s.pay)}</b></div><div class="kv"><span>诊金 / 药费</span><b>¥${
-          s.fee
-        } / ¥${s.drug}</b></div><div class="kv"><span>开方时间</span><b>${esc(s.time)}</b></div>`,
-        `${s.status !== "已撤回" ? `<button class="btn btn-danger" data-act="withdraw" data-i="${el.dataset.i}">撤回</button>` : ""}<button class="btn btn-primary" data-act="copy-sol" data-i="${el.dataset.i}">复制方案</button>`,
-        true
-      );
+      S.solDrawer = Number(el.dataset.i);
+      S.modal = null;
+      render();
     },
     withdraw(el) {
       S.solutions[el.dataset.i].status = "已撤回";
@@ -1768,16 +2154,34 @@
       toast("方案撤回成功，相应随访计划已取消");
     },
     "copy-sol"(el) {
-      const s = S.solutions[el.dataset.i];
-      const p = D.patients.find((x) => x.name === s.patient) || D.patients[0];
-      S.solution.patientId = p.id;
-      S.solution.disease = s.disease;
-      S.solution.syndrome = s.syndrome;
-      S.solution.form = s.form;
-      S.solution.fee = s.fee;
+      S.pendingCopy = el.dataset.i;
+      modal(
+        "复制方案",
+        `<div class="copy-ask"><i>!</i><p>确定复制到该方案进行线上开方么？</p></div>`,
+        `<button class="btn btn-ghost" data-act="close">取消</button><button class="btn btn-primary" data-act="do-copy">确定</button>`
+      );
+    },
+    "do-copy"() {
+      const s = S.solutions[S.pendingCopy];
+      if (!s) return;
+      S.solution.name = s.patient;
+      S.solution.gender = s.gender || "";
+      S.solution.age = s.age || "";
+      S.solution.disease = s.disease || "";
+      S.solution.syndrome = s.syndrome || "";
+      S.solution.form = s.form || "中药饮片";
+      S.solution.posts = s.posts || 7;
+      S.solution.perDay = s.perDay || 1;
+      S.solution.times = s.times || 2;
+      S.solution.spec = s.spec || "150ml/包";
+      S.solution.decoct = s.decoct || "皆可";
+      S.solution.herbs = (s.herbs || []).map((h) => ({ name: h[0], dose: h[1], decoct: "" }));
+      const ph = D.pharmacies.find((x) => x.name === s.pharmacy);
+      if (ph) S.solution.pharmacy = ph.id;
       S.modal = null;
+      S.solDrawer = null;
       go("/solution/create");
-      toast("已复制到开方页");
+      toast("已复制到线上开方");
     },
     "case-tag"(el) {
       S.caseTag = el.dataset.t;
@@ -2085,6 +2489,10 @@
       return;
     }
     if (!actEl) {
+      if (S.solution.menu && !e.target.closest(".kf-drop, .kf-form-menu, .kf-pop, .add-drop, .kf-select")) {
+        S.solution.menu = "";
+        render();
+      }
       if (S.userOpen && !e.target.closest(".top-actions")) {
         S.userOpen = false;
         render();
@@ -2095,9 +2503,31 @@
     if (fn) fn(actEl, e);
   });
   document.addEventListener("input", (e) => {
-    const el = e.target.closest("[data-bind]");
+    const raw = e.target;
+    if (raw.id === "times-num") {
+      const total = S.solution.herbs.reduce((sum, h) => sum + Number(h.dose || 0), 0);
+      const out = document.getElementById("times-out");
+      if (out) out.textContent = Math.max(0, Math.round(total * Number(raw.value || 0))) + "g";
+    }
+    if (raw.id === "pharmacy-q") {
+      const q = raw.value.trim();
+      document.querySelectorAll("[data-pharmacy]").forEach((node) => {
+        node.style.display = node.dataset.pharmacy.includes(q) ? "" : "none";
+      });
+    }
+    if (raw.id === "common-q") {
+      const q = raw.value.trim();
+      document.querySelectorAll("[data-formula]").forEach((node) => {
+        node.style.display = node.dataset.formula.includes(q) ? "" : "none";
+      });
+    }
+    const el = raw.closest ? raw.closest("[data-bind]") : null;
     if (!el) return;
     setBind(el);
+    if (el.dataset.count) {
+      const n = el.parentElement && el.parentElement.querySelector(".kf-count");
+      if (n) n.textContent = el.value.length + "/" + el.dataset.count;
+    }
   });
   document.addEventListener("change", (e) => {
     const el = e.target.closest("[data-bind]");
